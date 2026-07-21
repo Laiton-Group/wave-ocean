@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wave Ocean</title>
+<style>
+*{margin:0;padding:0}
+body{background:#000;overflow:hidden}
+canvas{display:block}
+#ui{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:10}
+.btn{background:rgba(0,150,255,0.08);border:1px solid rgba(0,150,255,0.3);color:#0af;padding:6px 14px;cursor:pointer;font-family:monospace;font-size:.75rem;transition:.2s}
+.btn:hover,.btn.active{background:rgba(0,150,255,0.2);border-color:#0af}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui">
+  <button class="btn active" onclick="setTime('day',this)">Day</button>
+  <button class="btn" onclick="setTime('sunset',this)">Sunset</button>
+  <button class="btn" onclick="setTime('night',this)">Night</button>
+  <button class="btn" onclick="toggleMoon()">Moon</button>
+</div>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d');
+let W,H;function resize(){W=c.width=innerWidth;H=c.height=innerHeight}addEventListener('resize',resize);resize();
+
+let t=0,timeMode='day',showMoon=true;
+
+const themes={
+  day:{sky1:'#1a3a5c',sky2:'#87CEEB',water1:'#0a3d6b',water2:'#1565c0',sun:'#fff59d',sunGlow:'rgba(255,245,157,0.15)',ambient:'rgba(135,206,235,0.05)'},
+  sunset:{sky1:'#1a0a2e',sky2:'#ff6b35',water1:'#1a0a2e',water2:'#ff4500',sun:'#ff6b35',sunGlow:'rgba(255,107,53,0.2)',ambient:'rgba(255,107,53,0.08)'},
+  night:{sky1:'#000011',sky2:'#0a0a2e',water1:'#000022',water2:'#0a1a3a',sun:'#eeeeff',sunGlow:'rgba(200,200,255,0.1)',ambient:'rgba(100,100,200,0.03)'}
+};
+
+function setTime(m,el){timeMode=m;document.querySelectorAll('.btn').forEach((b,i)=>{if(i<3)b.classList.remove('active')});el.classList.add('active')}
+function toggleMoon(){showMoon=!showMoon;document.querySelectorAll('.btn')[3].classList.toggle('active',showMoon)}
+
+function draw(){
+  requestAnimationFrame(draw);
+  t+=0.01;
+  const th=themes[timeMode];
+
+  // Sky
+  const skyGrad=x.createLinearGradient(0,0,0,H*0.6);
+  skyGrad.addColorStop(0,th.sky1);skyGrad.addColorStop(1,th.sky2);
+  x.fillStyle=skyGrad;x.fillRect(0,0,W,H*0.6);
+
+  // Stars (night)
+  if(timeMode==='night'){
+    for(let i=0;i<150;i++){
+      const sx=(i*137.5)%W;
+      const sy=(i*73.3)%(H*0.5);
+      const a=Math.sin(t*2+i)*0.3+0.5;
+      x.fillStyle=`rgba(255,255,255,${a})`;
+      x.fillRect(sx,sy,1.5,1.5);
+    }
+  }
+
+  // Sun/Moon
+  const cx=W*0.5+Math.cos(t*0.1)*W*0.3;
+  const cy=H*0.35+Math.sin(t*0.05)*30;
+  const sunR=40;
+
+  x.beginPath();x.arc(cx,cy,sunR*3,0,Math.PI*2);
+  x.fillStyle=th.sunGlow;x.fill();
+  x.beginPath();x.arc(cx,cy,sunR,0,Math.PI*2);
+  x.fillStyle=th.sun;x.fill();
+
+  // Moon
+  if(showMoon&&timeMode==='night'){
+    const mx=W*0.7,my=H*0.2;
+    x.beginPath();x.arc(mx,my,25,0,Math.PI*2);x.fillStyle='#ddd';x.fill();
+    x.beginPath();x.arc(mx+10,my-5,20,0,Math.PI*2);x.fillStyle='#000011';x.fill();
+  }
+
+  // Water horizon
+  const waterY=H*0.6;
+  const waterGrad=x.createLinearGradient(0,waterY,0,H);
+  waterGrad.addColorStop(0,th.water2);waterGrad.addColorStop(1,th.water1);
+  x.fillStyle=waterGrad;x.fillRect(0,waterY,W,H-waterY);
+
+  // Waves - multiple layers
+  for(let layer=0;layer<4;layer++){
+    const layerY=waterY+layer*30;
+    const amp=15-layer*3;
+    const freq=0.008+layer*0.002;
+    const speed=0.5+layer*0.3;
+    const alpha=0.6-layer*0.12;
+
+    x.beginPath();
+    x.moveTo(0,layerY);
+    for(let px=0;px<=W;px+=4){
+      const y=layerY+
+        Math.sin(px*freq+t*speed)*amp+
+        Math.sin(px*freq*2.3+t*speed*1.5)*amp*0.4+
+        Math.sin(px*freq*0.5+t*speed*0.7)*amp*0.6;
+      x.lineTo(px,y);
+    }
+    x.lineTo(W,H);x.lineTo(0,H);x.closePath();
+
+    const g=x.createLinearGradient(0,layerY,0,H);
+    g.addColorStop(0,th.water2.replace(')',`,${alpha})`).replace('rgb','rgba'));
+    g.addColorStop(1,`rgba(0,0,0,${alpha})`);
+    x.fillStyle=g;x.fill();
+
+    // Wave crests
+    x.beginPath();
+    for(let px=0;px<=W;px+=4){
+      const y=layerY+Math.sin(px*freq+t*speed)*amp+Math.sin(px*freq*2.3+t*speed*1.5)*amp*0.4;
+      px===0?x.moveTo(px,y):x.lineTo(px,y);
+    }
+    x.strokeStyle=`rgba(255,255,255,${0.1-layer*0.02})`;x.lineWidth=1;x.stroke();
+  }
+
+  // Sun reflection on water
+  x.beginPath();
+  for(let py=0;py<H-waterY;py+=3){
+    const rx=cx+Math.sin(py*0.05+t*2)*20*Math.sin(py*0.01);
+    const ry=waterY+py;
+    const w=3+Math.sin(py*0.1+t*3)*2;
+    x.fillStyle=`rgba(255,255,200,${0.3-py/(H-waterY)*0.3})`;
+    x.fillRect(rx-w/2,ry,w,3);
+  }
+
+  // Fog
+  x.fillStyle=th.ambient;
+  x.fillRect(0,waterY-20,W,40);
+}
+
+c.addEventListener('click',e=>{
+  // Ripple effect placeholder
+});
+
+draw();
+</script>
+</body>
+</html>
